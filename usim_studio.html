@@ -1,0 +1,890 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>usim studio</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #070a10; --panel: #0d141d; --panel2: #111a25; --line: #1e2b3a;
+    --text: #cfd8e3; --dim: #6f8299; --accent: #4a90d9; --accent2: #2f6fa8;
+    --warn: #d98b4a; --ok: #4fbf8b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden;
+    font: 12.5px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--text); }
+  #app { display: grid; grid-template-columns: 236px 1fr 262px;
+         grid-template-rows: 44px 1fr 56px; height: 100%; }
+  #toolbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px;
+             padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #toolbar .brand { font-weight: 600; color: #eaf2fb; margin-right: 6px; letter-spacing: .01em; }
+  #toolbar .ver { color: #4a5c72; font-size: 10.5px; margin-right: 10px; }
+  button { background: #16202e; color: var(--text); border: 1px solid #26364a;
+           border-radius: 6px; padding: 5px 10px; cursor: pointer; font: inherit; }
+  button:hover { background: #1d2b3d; }
+  button.primary { background: #1b3a5c; border-color: #2c5f8f; }
+  button.primary:hover { background: #234a72; }
+  button:disabled { opacity: .45; cursor: default; }
+  #left, #right { background: var(--panel); overflow-y: auto; }
+  #left { border-right: 1px solid var(--line); }
+  #right { border-left: 1px solid var(--line); }
+  .sec { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .sec h2 { margin: 0 0 8px; font-size: 10.5px; letter-spacing: .09em;
+            text-transform: uppercase; color: var(--dim); font-weight: 600; }
+  #stage { position: relative; }
+  #gl { display: block; width: 100%; height: 100%; }
+  #overlay { position: absolute; left: 12px; bottom: 10px; color: var(--dim); font-size: 11px;
+             pointer-events: none; }
+  #bottom { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px;
+            padding: 0 12px; background: var(--panel); border-top: 1px solid var(--line); }
+  #bottom input[type=range] { flex: 1; accent-color: var(--accent); }
+  #bottom .val { font-variant-numeric: tabular-nums; color: #9fb2c6; min-width: 108px; text-align: right; }
+  .row { display: flex; align-items: center; gap: 7px; }
+  .body-row { display: flex; align-items: center; gap: 7px; padding: 5px 7px; border-radius: 6px;
+              cursor: pointer; border: 1px solid transparent; }
+  .body-row:hover { background: var(--panel2); }
+  .body-row.sel { background: #16283c; border-color: #2c5f8f; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+  .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cls { color: var(--dim); font-size: 10.5px; }
+  .del { background: none; border: none; color: #55677d; cursor: pointer; padding: 0 3px; font-size: 14px; }
+  .del:hover { color: #e06c6c; }
+  label.f { display: block; margin-bottom: 7px; }
+  label.f span { display: block; color: var(--dim); font-size: 10.5px; margin-bottom: 2px; }
+  input[type=text], input[type=number], select, textarea {
+    width: 100%; background: #0a1119; color: var(--text); border: 1px solid #24344a;
+    border-radius: 5px; padding: 4px 6px; font: inherit; }
+  input:focus, select:focus, textarea:focus { outline: 1px solid var(--accent2); }
+  .tri { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; }
+  .hint { color: var(--dim); font-size: 11px; margin-top: 6px; line-height: 1.4; }
+  .badge { font-size: 9.5px; padding: 1px 5px; border-radius: 4px; text-transform: uppercase;
+           letter-spacing: .03em; }
+  .observed { background: #12301f; color: #5fd39a; }
+  .fitted { background: #12263a; color: #63b3f0; }
+  .hypothesised { background: #2c1a3a; color: #c08bf0; }
+  #empty { color: var(--dim); padding: 10px 4px; font-size: 11.5px; }
+  .err { color: #e08a8a; font-size: 11px; margin-top: 6px; min-height: 14px; }
+  #status { color: var(--dim); font-size: 11px; margin-left: auto; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="toolbar">
+    <span class="brand">usim studio</span>
+    <span class="ver">1.0.0</span>
+    <button id="btnNew">New</button>
+    <button id="btnOpen">Open…</button>
+    <button id="btnSave">Save</button>
+    <button id="btnSaveAs">Save as…</button>
+    <button id="btnExport" title="Write a scene file for the Python/C++ pipeline">Export scene</button>
+    <button id="btnRun" class="primary">Run simulation</button>
+    <span id="status">ready</span>
+  </div>
+
+  <div id="left">
+    <div class="sec">
+      <h2>Bodies</h2>
+      <div id="bodyList"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btnAdd" style="flex:1">+ Add body</button>
+      </div>
+      <div id="empty">No bodies yet. Add one, or open a project.</div>
+    </div>
+    <div class="sec">
+      <h2>Add by orbit</h2>
+      <label class="f"><span>primary</span><select id="orbPrimary"></select></label>
+      <label class="f"><span>semi-major axis a (AU)</span><input type="number" id="orbA" value="1" step="0.1"></label>
+      <label class="f"><span>eccentricity e</span><input type="number" id="orbE" value="0" step="0.05" min="0" max="0.99"></label>
+      <label class="f"><span>inclination (deg)</span><input type="number" id="orbI" value="0" step="5"></label>
+      <label class="f"><span>true anomaly (deg)</span><input type="number" id="orbNu" value="0" step="10"></label>
+      <button id="btnAddOrbit" style="width:100%">Add body on this orbit</button>
+      <div class="hint">Computes position and velocity for you. Hand-typing velocities is how you build a plunge orbit by accident.</div>
+    </div>
+    <div class="sec">
+      <h2>Run</h2>
+      <label class="f"><span>duration (yr)</span><input type="number" id="runTmax" value="20" step="1" min="0.1"></label>
+      <label class="f"><span>frames</span><input type="number" id="runFrames" value="240" step="20" min="2"></label>
+      <label class="f"><span>capture radius (AU)</span><input type="number" id="runCapture" value="0" step="0.05" min="0"></label>
+      <div class="hint">Only black holes absorb. 0 turns capture off.</div>
+    </div>
+  </div>
+
+  <div id="stage">
+    <canvas id="gl"></canvas>
+    <div id="overlay">drag to orbit · wheel to zoom · right-drag to pan</div>
+  </div>
+
+  <div id="right">
+    <div class="sec">
+      <h2>Properties</h2>
+      <div id="props"><div id="empty2" class="hint">Select a body.</div></div>
+    </div>
+  </div>
+
+  <div id="bottom">
+    <button id="btnPlay">play</button>
+    <input id="scrub" type="range" min="0" max="1000" value="0">
+    <div class="val" id="timeVal">t = 0.00 yr</div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// usim studio - a single-file editor for usim scenes.
+//
+// Sections: MODEL (the project), ORBITS (elements -> state), PHYSICS (IAS15),
+// RENDER (WebGL2), UI (panels), FILES (File System Access API).
+//
+// The physics is the same IAS15 as python/usim/ias15.py, same constants, so a
+// preview here and the Python pipeline agree. The integrator here is for the
+// preview; the publishable numbers come from the Python or C++ path.
+// ---------------------------------------------------------------------------
+
+const CLASSES = ["star","planet","moon","black_hole","dark_mass","test_particle","custom"];
+const PROVENANCE = ["observed","fitted","hypothesised"];
+const COLORS = {
+  star:[1.00,0.86,0.55], planet:[0.45,0.72,1.00], moon:[0.72,0.78,0.86],
+  black_hole:[0.62,0.34,0.85], dark_mass:[0.68,0.42,0.92],
+  test_particle:[0.60,0.66,0.72], custom:[0.55,0.62,0.70],
+};
+const G = 4 * Math.PI * Math.PI;
+
+// ------------------------------------------------------------------ MODEL --
+let nextId = 1;          // must exist before blankProject() runs
+let project = blankProject();
+let selected = 0;
+let frames = null;          // Float32Array, frame-major, set after a run
+let frameTimes = null;
+let playing = false;
+let curFrame = 0;
+let fileHandle = null;
+let dirty = false;
+
+function blankProject() {
+  return {
+    version: 1,
+    name: "untitled",
+    bodies: [
+      mkBody("star", "star", 1.0, [0,0,0], [0,0,0], 0.00465),
+      mkBody("planet", "planet", 3e-6, [1,0,0], [0, 2*Math.PI, 0], 4.2e-5),
+    ],
+    run: { tmax: 20, frames: 240, captureRadius: 0 },
+  };
+}
+
+function mkBody(name, cls, mass, pos, vel, radius) {
+  return { id: nextId++, name, cls, mass, radius: radius || 0,
+           pos: pos.slice(), vel: vel.slice(), provenance: "observed", notes: "" };
+}
+
+function bodyIndexById(id) { return project.bodies.findIndex(b => b.id === id); }
+
+function status(msg) { document.getElementById("status").textContent = msg; }
+
+function markDirty() { dirty = true; autosave(); }
+
+// ----------------------------------------------------------------- ORBITS --
+// Elements -> barycentric state, identical to entities.body_from_elements().
+function stateFromElements(mass, primaryMass, a, e, incDeg, nuDeg) {
+  if (!(a > 0)) throw new Error("semi-major axis must be positive");
+  if (!(e >= 0 && e < 1)) throw new Error("eccentricity must be in [0, 1)");
+  const mu = G * (primaryMass + mass);
+  const nu = nuDeg * Math.PI / 180, inc = incDeg * Math.PI / 180;
+  const p = a * (1 - e * e);
+  const r = p / (1 + e * Math.cos(nu));
+  const x = r * Math.cos(nu), y = r * Math.sin(nu);
+  const sp = Math.sqrt(mu / p);
+  const vx = -sp * Math.sin(nu), vy = sp * (e + Math.cos(nu));
+  const total = primaryMass + mass;
+  return {
+    pos: [x * primaryMass / total, y * Math.cos(inc) * primaryMass / total,
+          y * Math.sin(inc) * primaryMass / total],
+    vel: [vx * primaryMass / total, vy * Math.cos(inc) * primaryMass / total,
+          vy * Math.sin(inc) * primaryMass / total],
+  };
+}
+
+// ---------------------------------------------------------------- PHYSICS --
+const IH = [0, 0.0562625605369221464656522, 0.1802406917368923649875799,
+  0.3526247171131696373739078, 0.5471536263305553830014486, 0.7342101772154105315232106,
+  0.8853209468390957680903598, 0.9775206135612875018911745];
+const IRR = [0.0562625605369221464656522, 0.1802406917368923649875799, 0.1239781311999702185219278,
+  0.3526247171131696373739078, 0.2963621565762474909082556, 0.1723840253762772723863278,
+  0.5471536263305553830014486, 0.4908910657936332365357964, 0.3669129345936630180138686,
+  0.1945289092173857456275408, 0.7342101772154105315232106, 0.6779476166784883850575584,
+  0.5539694854785181665356307, 0.3815854601022408941493028, 0.1870565508848551485217621,
+  0.8853209468390957680903598, 0.8290583863021736216247076, 0.7050802551022034031027798,
+  0.5326962297259261307164520, 0.3381673205085403850889112, 0.1511107696236852365671492,
+  0.9775206135612875018911745, 0.9212580530243653554255223, 0.7972799218243951369035945,
+  0.6248958964481178645172667, 0.4303669872307321188897259, 0.2433104363458769703679639,
+  0.0921996667221917338008147];
+const IC = [-0.0562625605369221464656522, 0.0101408028300636299864818, -0.2365032522738145114532321,
+  -0.0035758977292516175949345, 0.0935376952594620658957485, -0.5891279693869841488271399,
+  0.0019565654099472210769006, -0.0547553868890686864408084, 0.4158812000823068616886219,
+  -1.1362815957175395318285885, -0.0014365302363708915424460, 0.0421585277212687077072973,
+  -0.3600995965020568122897665, 1.2501507118406910258505441, -1.8704917729329500633517991,
+  0.0012717903090268677492943, -0.0387603579159067703699046, 0.3609622434528459832253398,
+  -1.4668842084004269643701553, 2.9061362593084293014237913, -2.7558127197720458314421588];
+
+function accel(x, m, n) {
+  const ax = new Float64Array(3*n);
+  for (let i = 0; i < n; i++) {
+    for (let j = i+1; j < n; j++) {
+      const dx = x[3*j]-x[3*i], dy = x[3*j+1]-x[3*i+1], dz = x[3*j+2]-x[3*i+2];
+      const r2 = dx*dx + dy*dy + dz*dz;
+      if (r2 <= 0) continue;
+      const inv = 1 / Math.sqrt(r2), inv3 = inv*inv*inv;
+      const fi = G*m[j]*inv3, fj = G*m[i]*inv3;
+      ax[3*i] += fi*dx; ax[3*i+1] += fi*dy; ax[3*i+2] += fi*dz;
+      ax[3*j] -= fj*dx; ax[3*j+1] -= fj*dy; ax[3*j+2] -= fj*dz;
+    }
+  }
+  return ax;
+}
+
+function energy(x, v, m, n) {
+  let e = 0;
+  for (let i = 0; i < n; i++) e += 0.5*m[i]*(v[3*i]**2 + v[3*i+1]**2 + v[3*i+2]**2);
+  for (let i = 0; i < n; i++) for (let j = i+1; j < n; j++) {
+    const dx = x[3*j]-x[3*i], dy = x[3*j+1]-x[3*i+1], dz = x[3*j+2]-x[3*i+2];
+    const r = Math.sqrt(dx*dx+dy*dy+dz*dz);
+    if (r > 0) e -= G*m[i]*m[j]/r;
+  }
+  return e;
+}
+
+// One IAS15 step. Same structure as python/usim/ias15.py.
+function ias15Step(x, v, m, n, dt, eps) {
+  const a0 = accel(x, m, n);
+  const b = [], g = [];
+  for (let k = 0; k < 7; k++) { b.push(new Float64Array(3*n)); g.push(new Float64Array(3*n)); }
+  const xs = new Float64Array(3*n);
+  let at = a0, pc = 1e300, pcLast = 2;
+
+  for (let it = 0; it < 20; it++) {
+    if (pc < 1e-16) break;
+    if (it > 2 && pcLast <= pc) break;
+    pcLast = pc;
+    for (let stage = 1; stage <= 7; stage++) {
+      const hn = IH[stage];
+      for (let c = 0; c < 3*n; c++) {
+        let s = b[6][c];
+        for (let j = 6; j >= 1; j--) s = s*(hn*(j+1)/(j+3)) + b[j-1][c];
+        xs[c] = x[c] + dt*hn*(v[c] + (dt*hn/2)*(a0[c] + (hn/3)*s));
+      }
+      at = accel(xs, m, n);
+      const start = (stage-1)*stage/2;
+      let maxDb = 0;
+      for (let c = 0; c < 3*n; c++) {
+        let acc = at[c] - a0[c];
+        for (let j = 0; j < stage; j++) {
+          acc /= IRR[start+j];
+          if (j < stage-1) acc -= g[j][c];
+        }
+        const delta = acc - g[stage-1][c];
+        g[stage-1][c] = acc;
+        const base = (stage-2)*(stage-1)/2;
+        for (let j = 0; j < stage-1; j++) b[j][c] += delta*IC[base+j];
+        b[stage-1][c] += delta;
+        const ad = Math.abs(delta);
+        if (ad > maxDb) maxDb = ad;
+      }
+      if (stage === 7) {
+        let maxA = 0;
+        for (let c = 0; c < 3*n; c++) maxA = Math.max(maxA, Math.abs(at[c]));
+        pc = maxA > 0 ? maxDb/maxA : 0;
+      }
+    }
+  }
+
+  let maxA = 0, maxB6 = 0;
+  for (let c = 0; c < 3*n; c++) {
+    maxA = Math.max(maxA, Math.abs(at[c]));
+    maxB6 = Math.max(maxB6, Math.abs(b[6][c]));
+  }
+  const err = maxA > 0 ? maxB6/maxA : 0;
+  let dtNext = (isFinite(err) && err > 0) ? Math.pow(eps/err, 1/7)*dt : dt/0.25;
+  if (Math.abs(dtNext/dt) < 0.25) return { ok:false, dtNext };
+
+  const xn = new Float64Array(3*n), vn = new Float64Array(3*n);
+  for (let c = 0; c < 3*n; c++) {
+    let px = x[c] + v[c]*dt + a0[c]*(dt*dt/2);
+    let pv = v[c] + a0[c]*dt;
+    for (let k = 0; k < 7; k++) {
+      px += b[k][c]*(dt*dt/((k+2)*(k+3)));
+      pv += b[k][c]*(dt/(k+2));
+    }
+    xn[c] = px; vn[c] = pv;
+  }
+  return { ok:true, x:xn, v:vn, dtNext: Math.min(dtNext, dt/0.25) };
+}
+
+async function runSimulation() {
+  const n = project.bodies.length;
+  if (n < 2) throw new Error("add at least two bodies");
+  const tmax = +document.getElementById("runTmax").value || 20;
+  const NF = Math.max(2, Math.round(+document.getElementById("runFrames").value) || 240);
+  const rCap = +document.getElementById("runCapture").value || 0;
+
+  const x = new Float64Array(3*n), v = new Float64Array(3*n), m = new Float64Array(n);
+  project.bodies.forEach((b, i) => {
+    m[i] = b.mass; x.set(b.pos, 3*i); v.set(b.vel, 3*i);
+  });
+
+  const absorbers = project.bodies.map(b => b.cls === "black_hole");
+  const out = new Float32Array(NF*3*n);
+  const times = new Float32Array(NF);
+  out.set(x, 0);
+  const captured = new Int32Array(n).fill(-1);
+  const capBy = new Int32Array(n).fill(-1);
+
+  let t = 0, dt = tmax/NF/8, steps = 0, rejected = 0;
+  // A close encounter can collapse the timestep until the page stops
+  // responding. Budget the work and report it rather than freezing.
+  const MAX_STEPS = 120000;
+  let truncated = false;
+  for (let k = 1; k < NF; k++) {
+    if (k % 16 === 0) await new Promise(r => setTimeout(r, 0));   // keep the UI alive
+    const target = tmax*k/(NF-1);
+    let guard = 0;
+    while (t < target && guard++ < 40000 && steps < MAX_STEPS) {
+      const h = Math.min(dt, target - t);
+      const r = ias15Step(x, v, m, n, h, 1e-9);
+      if (r.ok) {
+        x.set(r.x); v.set(r.v); t += h; steps++;
+        if (rCap > 0) {
+          for (let i = 0; i < n; i++) {
+            if (m[i] <= 0) continue;
+            for (let j = i+1; j < n; j++) {
+              if (m[j] <= 0) continue;
+              const dx = x[3*j]-x[3*i], dy = x[3*j+1]-x[3*i+1], dz = x[3*j+2]-x[3*i+2];
+              if (dx*dx+dy*dy+dz*dz < rCap*rCap) {
+                const heavy = m[i] >= m[j] ? i : j, light = heavy === i ? j : i;
+                if (!absorbers[heavy]) continue;
+                m[light] = 0; captured[light] = k; capBy[light] = heavy;
+                x[3*light] = 1e6; x[3*light+1] = 0; x[3*light+2] = 0;
+                v[3*light] = 0; v[3*light+1] = 0; v[3*light+2] = 0;
+              }
+            }
+          }
+        }
+      } else rejected++;
+      dt = Math.max(r.dtNext, 1e-12);
+    }
+    if (steps >= MAX_STEPS) { truncated = true; for (let kk = k; kk < NF; kk++) times[kk] = t; break; }
+    times[k] = target;
+    for (let i = 0; i < n; i++) {
+      if (capBy[i] >= 0) {
+        for (let c = 0; c < 3; c++) out[(k*n+i)*3+c] = out[(k*n+capBy[i])*3+c];
+      } else {
+        for (let c = 0; c < 3; c++) out[(k*n+i)*3+c] = x[3*i+c];
+      }
+    }
+  }
+  return { frames: out, times, n, NF, steps, rejected, captured, truncated };
+}
+
+// ----------------------------------------------------------------- RENDER --
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+
+function shader(type, src) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+const progPts = program(`#version 300 es
+in vec3 aPos; in vec3 aCol; in float aSize;
+uniform mat4 uVP; uniform float uScale;
+out vec3 vC;
+void main(){ vec4 c = uVP*vec4(aPos,1.0); gl_Position = c;
+  gl_PointSize = clamp(aSize*uScale/max(c.w,1e-4), 1.5, 40.0); vC = aCol; }`,
+`#version 300 es
+precision highp float; in vec3 vC; out vec4 o;
+void main(){ vec2 d = gl_PointCoord-vec2(0.5); float r = length(d)*2.0;
+  if (r>1.0) discard; float core = smoothstep(1.0,0.5,r);
+  o = vec4(vC*(0.75+0.55*core), core*0.95+0.25); }`);
+const progLine = program(`#version 300 es
+in vec3 aPos; in vec4 aCA; uniform mat4 uVP; out vec4 vC;
+void main(){ gl_Position = uVP*vec4(aPos,1.0); vC = aCA; }`,
+`#version 300 es
+precision highp float; in vec4 vC; out vec4 o;
+void main(){ o = vC; }`);
+
+const bufPos = gl.createBuffer(), bufCol = gl.createBuffer(), bufSize = gl.createBuffer();
+const bufTrail = gl.createBuffer();
+const vao = gl.createVertexArray();
+
+const camera = { yaw: 0.6, pitch: 0.5, dist: 6, target: [0,0,0] };
+const VP = new Float32Array(16), PJ = new Float32Array(16), VW = new Float32Array(16);
+
+function perspective(o, fovy, asp, near, far) {
+  const f = 1/Math.tan(fovy/2), nf = 1/(near-far);
+  o.fill(0); o[0]=f/asp; o[5]=f; o[10]=(far+near)*nf; o[11]=-1; o[14]=2*far*near*nf;
+}
+function lookAt(o, e, c, u) {
+  let zx=e[0]-c[0], zy=e[1]-c[1], zz=e[2]-c[2];
+  let l=Math.hypot(zx,zy,zz)||1; zx/=l; zy/=l; zz/=l;
+  let xx=u[1]*zz-u[2]*zy, xy=u[2]*zx-u[0]*zz, xz=u[0]*zy-u[1]*zx;
+  l=Math.hypot(xx,xy,xz)||1; xx/=l; xy/=l; xz/=l;
+  const yx=zy*xz-zz*xy, yy=zz*xx-zx*xz, yz=zx*xy-zy*xx;
+  o[0]=xx;o[1]=yx;o[2]=zx;o[3]=0; o[4]=xy;o[5]=yy;o[6]=zy;o[7]=0;
+  o[8]=xz;o[9]=yz;o[10]=zz;o[11]=0;
+  o[12]=-(xx*e[0]+xy*e[1]+xz*e[2]); o[13]=-(yx*e[0]+yy*e[1]+yz*e[2]);
+  o[14]=-(zx*e[0]+zy*e[1]+zz*e[2]); o[15]=1;
+}
+function mul(o,a,b){ for(let c=0;c<4;c++) for(let r=0;r<4;r++)
+  o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3]; }
+
+function sceneExtent() {
+  let e = 0;
+  for (const b of project.bodies) e = Math.max(e, Math.hypot(b.pos[0], b.pos[1], b.pos[2]));
+  return Math.max(e, 1);
+}
+
+function draw() {
+  const dpr = Math.min(devicePixelRatio||1, 2);
+  const w = Math.floor(canvas.clientWidth*dpr), h = Math.floor(canvas.clientHeight*dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0,0,w,h);
+  gl.clearColor(0.027,0.039,0.063,1);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+
+  const ext = sceneExtent();
+  const cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+  const eye = [camera.target[0]+camera.dist*cp*Math.sin(camera.yaw),
+               camera.target[1]+camera.dist*sp,
+               camera.target[2]+camera.dist*cp*Math.cos(camera.yaw)];
+  perspective(PJ, 0.85, w/h, Math.max(1e-5, camera.dist*1e-3), camera.dist*50 + ext*300);
+  lookAt(VW, eye, camera.target, [0,1,0]);
+  mul(VP, PJ, VW);
+
+  const n = project.bodies.length;
+  if (!n) return;
+
+  // positions for the current frame, or the static configuration
+  const pos = new Float32Array(3*n), col = new Float32Array(3*n), siz = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = project.bodies[i];
+    if (frames) {
+      // curFrame is fractional while playing. An array index of 3.47 is
+      // undefined, which becomes NaN in the Float32Array and makes every
+      // body vanish. Round it here, once.
+      const k = Math.min(Math.round(curFrame), frameTimes.length-1);
+      pos[3*i] = frames[(k*n+i)*3]; pos[3*i+1] = frames[(k*n+i)*3+1]; pos[3*i+2] = frames[(k*n+i)*3+2];
+    } else { pos.set(b.pos, 3*i); }
+    const c = COLORS[b.cls] || COLORS.custom;
+    col.set(c, 3*i);
+    siz[i] = b.cls === "star" ? 17 : 6 + 1.6*Math.log10(1 + Math.abs(b.mass)*1e5);
+    if (lastCaptured && lastCaptured[i] >= 0 && curFrame > lastCaptured[i]) siz[i] = 0;
+  }
+
+  // trails
+  gl.useProgram(progLine);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progLine,"uVP"), false, VP);
+  gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  if (frames) {
+    const tv = new Float32Array(frames.length/3*7);
+    let o = 0;
+    const upto = Math.min(Math.round(curFrame), frameTimes.length-1);
+    for (let i = 0; i < n; i++) {
+      const c = COLORS[project.bodies[i].cls] || COLORS.custom;
+      const stop = (lastCaptured && lastCaptured[i] >= 0) ? Math.min(upto, lastCaptured[i]) : upto;
+      for (let k = 0; k <= stop; k++) {
+        const s = (k*n+i)*3;
+        tv[o++] = frames[s]; tv[o++] = frames[s+1]; tv[o++] = frames[s+2];
+        tv[o++] = c[0]; tv[o++] = c[1]; tv[o++] = c[2];
+        tv[o++] = 0.05 + 0.55*(k/Math.max(1,upto))**2;
+      }
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, bufTrail);
+    gl.bufferData(gl.ARRAY_BUFFER, tv, gl.DYNAMIC_DRAW);
+    const lp = gl.getAttribLocation(progLine,"aPos"), lc = gl.getAttribLocation(progLine,"aCA");
+    gl.enableVertexAttribArray(lp); gl.vertexAttribPointer(lp,3,gl.FLOAT,false,28,0);
+    gl.enableVertexAttribArray(lc); gl.vertexAttribPointer(lc,4,gl.FLOAT,false,28,12);
+    let start = 0;
+    for (let i = 0; i < n; i++) {
+      const upto = Math.min(Math.round(curFrame), frameTimes.length-1);
+      const stop = (lastCaptured && lastCaptured[i] >= 0) ? Math.min(upto, lastCaptured[i]) : upto;
+      const count = stop+1;
+      if (count > 1) gl.drawArrays(gl.LINE_STRIP, start, count);
+      start += count;
+    }
+  }
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+  // bodies
+  gl.useProgram(progPts);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progPts,"uVP"), false, VP);
+  gl.uniform1f(gl.getUniformLocation(progPts,"uScale"), h/40);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufCol); gl.bufferData(gl.ARRAY_BUFFER, col, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufSize); gl.bufferData(gl.ARRAY_BUFFER, siz, gl.DYNAMIC_DRAW);
+  const pa = gl.getAttribLocation(progPts,"aPos"), pc = gl.getAttribLocation(progPts,"aCol"),
+        ps = gl.getAttribLocation(progPts,"aSize");
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.enableVertexAttribArray(pa);
+  gl.vertexAttribPointer(pa,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufCol); gl.enableVertexAttribArray(pc);
+  gl.vertexAttribPointer(pc,3,gl.FLOAT,false,0,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufSize); gl.enableVertexAttribArray(ps);
+  gl.vertexAttribPointer(ps,1,gl.FLOAT,false,0,0);
+  gl.drawArrays(gl.POINTS, 0, n);
+  window.__framePos = pos;   // debug hook: last positions actually drawn
+}
+
+let lastCaptured = null;
+
+// --------------------------------------------------------------------- UI --
+const el = id => document.getElementById(id);
+
+function renderBodyList() {
+  const list = el("bodyList");
+  list.innerHTML = "";
+  el("empty").style.display = project.bodies.length ? "none" : "block";
+  project.bodies.forEach((b, i) => {
+    const c = COLORS[b.cls] || COLORS.custom;
+    const row = document.createElement("div");
+    row.className = "body-row" + (i === selected ? " sel" : "");
+    row.innerHTML = `<span class="dot" style="background:rgb(${c.map(v=>Math.round(v*255)).join(",")})"></span>
+      <span class="nm">${esc(b.name)}</span><span class="cls">${b.cls}</span>
+      <button class="del" title="delete">×</button>`;
+    row.onclick = (e) => {
+      if (e.target.classList.contains("del")) {
+        project.bodies.splice(i,1);
+        if (selected >= project.bodies.length) selected = project.bodies.length-1;
+        markDirty(); renderAll();
+      } else { selected = i; renderAll(); }
+    };
+    list.appendChild(row);
+  });
+  // primary dropdown for the orbit helper
+  const sel = el("orbPrimary");
+  const keep = sel.value;
+  sel.innerHTML = project.bodies.map((b,i) =>
+    `<option value="${i}">${esc(b.name)} (${b.mass.toPrecision(3)} M☉)</option>`).join("");
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function renderProps() {
+  const box = el("props");
+  if (selected < 0 || selected >= project.bodies.length) {
+    box.innerHTML = '<div class="hint">Select a body.</div>';
+    return;
+  }
+  const b = project.bodies[selected];
+  const num = (id, label, val, step) =>
+    `<label class="f"><span>${label}</span><input type="number" id="${id}" value="${val}" step="${step||"any"}"></label>`;
+  box.innerHTML = `
+    <label class="f"><span>name</span><input type="text" id="pName" value="${esc(b.name)}"></label>
+    <label class="f"><span>class</span><select id="pClass">
+      ${CLASSES.map(c=>`<option ${c===b.cls?"selected":""}>${c}</option>`).join("")}
+    </select></label>
+    ${num("pMass","mass (M☉)",b.mass,"1e-6")}
+    ${num("pRadius","radius (AU)",b.radius,"1e-5")}
+    <label class="f"><span>position (AU)</span><div class="tri">
+      <input type="number" id="px" value="${b.pos[0]}" step="any">
+      <input type="number" id="py" value="${b.pos[1]}" step="any">
+      <input type="number" id="pz" value="${b.pos[2]}" step="any"></div></label>
+    <label class="f"><span>velocity (AU/yr)</span><div class="tri">
+      <input type="number" id="vx" value="${b.vel[0]}" step="any">
+      <input type="number" id="vy" value="${b.vel[1]}" step="any">
+      <input type="number" id="vz" value="${b.vel[2]}" step="any"></div></label>
+    <label class="f"><span>provenance</span><select id="pProv">
+      ${PROVENANCE.map(p=>`<option ${p===b.provenance?"selected":""}>${p}</option>`).join("")}
+    </select></label>
+    <label class="f"><span>notes</span><textarea id="pNotes" rows="2">${esc(b.notes||"")}</textarea></label>
+    <div class="hint" id="pElem">orbit: —</div>`;
+
+  const commit = () => {
+    b.name = el("pName").value || "body";
+    b.cls = el("pClass").value;
+    b.mass = +el("pMass").value || 0;
+    b.radius = +el("pRadius").value || 0;
+    b.pos = [+el("px").value||0, +el("py").value||0, +el("pz").value||0];
+    b.vel = [+el("vx").value||0, +el("vy").value||0, +el("vz").value||0];
+    b.provenance = el("pProv").value;
+    b.notes = el("pNotes").value;
+    markDirty();
+    updateElements();
+  };
+  ["pName","pClass","pMass","pRadius","px","py","pz","vx","vy","vz","pProv","pNotes"]
+    .forEach(id => el(id).addEventListener("input", commit));
+  el("pClass").addEventListener("change", () => { commit(); renderBodyList(); });
+  updateElements();
+}
+
+function updateElements() {
+  const b = project.bodies[selected];
+  if (!b) return;
+  let heavy = 0;
+  project.bodies.forEach((o,i) => { if (o.mass > project.bodies[heavy].mass) heavy = i; });
+  if (heavy === selected) { el("pElem").textContent = "orbit: this is the heaviest body"; return; }
+  const p = project.bodies[heavy];
+  const mu = G*(p.mass + b.mass);
+  const rx = b.pos[0]-p.pos[0], ry = b.pos[1]-p.pos[1], rz = b.pos[2]-p.pos[2];
+  const vx = b.vel[0]-p.vel[0], vy = b.vel[1]-p.vel[1], vz = b.vel[2]-p.vel[2];
+  const r = Math.hypot(rx,ry,rz), v2 = vx*vx+vy*vy+vz*vz;
+  if (r === 0) { el("pElem").textContent = "orbit: —"; return; }
+  const a = 1/(2/r - v2/mu);
+  const rv = rx*vx+ry*vy+rz*vz;
+  const ex = ((v2-mu/r)*rx - rv*vx)/mu, ey = ((v2-mu/r)*ry - rv*vy)/mu,
+        ez = ((v2-mu/r)*rz - rv*vz)/mu;
+  const e = Math.hypot(ex,ey,ez);
+  const warn = (e > 0.95) ? ' · <span style="color:var(--warn)">near-radial, expect short steps</span>'
+             : (a <= 0 ? ' · <span style="color:var(--warn)">unbound</span>' : "");
+  el("pElem").innerHTML = `orbit about ${esc(p.name)}: a = ${a.toFixed(3)} AU, e = ${e.toFixed(3)}${warn}`;
+}
+
+function renderAll() { renderBodyList(); renderProps(); draw(); }
+
+// ------------------------------------------------------------------ FILES --
+function projectJSON() {
+  return JSON.stringify({
+    format: "usim-project", version: 1, name: project.name,
+    bodies: project.bodies.map(b => ({
+      name: b.name, cls: b.cls, mass: b.mass, radius: b.radius,
+      pos: b.pos, vel: b.vel, provenance: b.provenance, notes: b.notes,
+    })),
+    run: project.run,
+  }, null, 2);
+}
+
+function sceneJSON() {
+  return JSON.stringify({
+    usim_version: 1, name: project.name,
+    description: "Exported from usim studio.",
+    units: { length:"AU", time:"yr", mass:"Msun" },
+    run: {
+      tmax: +el("runTmax").value || 20,
+      snapshot_every: (+el("runTmax").value || 20)/24,
+      dt: 0.01, integrator: "ias15", softening: 0,
+      capture_radius: +el("runCapture").value || 0,
+      out: "out/" + (project.name || "scene"),
+    },
+    bodies: project.bodies.map(b => ({
+      name: b.name, class: b.cls, mass: b.mass, radius: b.radius,
+      position: b.pos, velocity: b.vel,
+      provenance: b.provenance, ...(b.notes ? { notes: b.notes } : {}),
+    })),
+  }, null, 2);
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function saveProject(asNew) {
+  const text = projectJSON();
+  const suggested = (project.name || "untitled") + ".usim.json";
+  if (window.showSaveFilePicker) {
+    try {
+      if (asNew || !fileHandle) {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: suggested,
+          types: [{ description: "usim project", accept: { "application/json": [".json"] } }],
+        });
+      }
+      const w = await fileHandle.createWritable();
+      await w.write(text); await w.close();
+      dirty = false;
+      status("saved " + fileHandle.name);
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+      status("save failed: " + e.message);
+      return;
+    }
+  }
+  download(suggested, text);
+  dirty = false;
+  status("downloaded " + suggested);
+}
+
+async function openProject() {
+  if (window.showOpenFilePicker) {
+    try {
+      const [h] = await window.showOpenFilePicker({
+        types: [{ description: "usim project", accept: { "application/json": [".json"] } }],
+      });
+      fileHandle = h;
+      loadProjectText(await (await h.getFile()).text());
+      return;
+    } catch (e) { if (e.name === "AbortError") return; status("open failed: " + e.message); return; }
+  }
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = ".json";
+  inp.onchange = async () => { loadProjectText(await inp.files[0].text()); };
+  inp.click();
+}
+
+function loadProjectText(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch (e) { status("not valid JSON"); return; }
+  const bodies = raw.bodies || [];
+  project = {
+    version: 1,
+    name: raw.name || "untitled",
+    bodies: bodies.map(b => {
+      const nb = mkBody(b.name || "body", CLASSES.includes(b.cls||b.class) ? (b.cls||b.class) : "custom",
+        +b.mass || 0, b.pos || b.position || [0,0,0], b.vel || b.velocity || [0,0,0],
+        +b.radius || 0);
+      nb.provenance = PROVENANCE.includes(b.provenance) ? b.provenance : "observed";
+      nb.notes = b.notes || "";
+      return nb;
+    }),
+    run: raw.run || { tmax: 20, frames: 240, captureRadius: 0 },
+  };
+  if (raw.run) {
+    if (raw.run.tmax) el("runTmax").value = raw.run.tmax;
+    if (raw.run.frames) el("runFrames").value = raw.run.frames;
+    if (raw.run.captureRadius !== undefined) el("runCapture").value = raw.run.captureRadius;
+    if (raw.run.capture_radius !== undefined) el("runCapture").value = raw.run.capture_radius;
+  }
+  selected = project.bodies.length ? 0 : -1;
+  frames = null; lastCaptured = null; curFrame = 0;
+  dirty = false;
+  status("opened " + project.name);
+  renderAll();
+}
+
+function autosave() {
+  try { localStorage.setItem("usim-studio-autosave", projectJSON()); } catch (e) {}
+}
+
+function restoreAutosave() {
+  try {
+    const t = localStorage.getItem("usim-studio-autosave");
+    if (t) { loadProjectText(t); status("restored your last session"); }
+  } catch (e) {}
+}
+
+// --------------------------------------------------------------- CONTROLS --
+el("btnAdd").onclick = () => {
+  const b = mkBody("body" + (project.bodies.length+1), "planet", 1e-6,
+                   [1 + project.bodies.length*0.4, 0, 0], [0, 6.28, 0], 4e-5);
+  project.bodies.push(b); selected = project.bodies.length-1;
+  markDirty(); renderAll();
+};
+el("btnAddOrbit").onclick = () => {
+  const pi = +el("orbPrimary").value || 0;
+  const p = project.bodies[pi];
+  if (!p) { status("add a primary body first"); return; }
+  try {
+    const mass = 3e-6;
+    const st = stateFromElements(mass, p.mass, +el("orbA").value, +el("orbE").value,
+                                 +el("orbI").value, +el("orbNu").value);
+    const b = mkBody("orbit" + (project.bodies.length+1), "planet", mass,
+      [p.pos[0]+st.pos[0], p.pos[1]+st.pos[1], p.pos[2]+st.pos[2]],
+      [p.vel[0]+st.vel[0], p.vel[1]+st.vel[1], p.vel[2]+st.vel[2]], 4e-5);
+    project.bodies.push(b); selected = project.bodies.length-1;
+    markDirty(); renderAll(); status("added on a = " + el("orbA").value + " AU");
+  } catch (e) { status(e.message); }
+};
+el("btnNew").onclick = () => {
+  project = blankProject(); selected = 0; fileHandle = null;
+  frames = null; lastCaptured = null; curFrame = 0;
+  markDirty(); renderAll(); status("new project");
+};
+el("btnOpen").onclick = openProject;
+el("btnSave").onclick = () => saveProject(false);
+el("btnSaveAs").onclick = () => saveProject(true);
+el("btnExport").onclick = () => {
+  download((project.name || "scene") + ".json", sceneJSON());
+  status("exported scene JSON");
+};
+el("btnRun").onclick = () => {
+  status("integrating…");
+  const t0 = performance.now();
+  setTimeout(async () => {
+    try {
+      const r = await runSimulation();
+      frames = r.frames; frameTimes = r.times; lastCaptured = r.captured;
+      curFrame = r.NF - 1;
+      el("scrub").max = "1000"; el("scrub").value = "1000";
+      const eaten = project.bodies.filter((b,i) => r.captured[i] >= 0).map(b => b.name);
+      status(`${r.steps} steps in ${(performance.now()-t0).toFixed(0)} ms` +
+             (eaten.length ? ` · absorbed ${eaten.join(", ")}` : "") +
+             (r.truncated ? " · STEP BUDGET HIT: close encounter, result is partial" : ""));
+      draw();
+    } catch (e) { status("run failed: " + e.message); }
+  }, 10);
+};
+el("btnPlay").onclick = () => { playing = !playing; el("btnPlay").textContent = playing ? "pause" : "play"; };
+el("scrub").oninput = (e) => {
+  if (!frameTimes) return;
+  playing = false; el("btnPlay").textContent = "play";
+  curFrame = Math.round((e.target.value/1000) * (frameTimes.length-1));
+  el("timeVal").textContent = "t = " + frameTimes[curFrame].toFixed(2) + " yr";
+  draw();
+};
+
+// camera
+let drag = null, lastXY = [0,0];
+canvas.addEventListener("pointerdown", e => { drag = (e.button===2||e.shiftKey)?"pan":"orbit";
+  lastXY = [e.clientX,e.clientY]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", () => drag = null);
+canvas.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX-lastXY[0], dy = e.clientY-lastXY[1]; lastXY = [e.clientX,e.clientY];
+  if (drag === "orbit") {
+    camera.yaw -= dx*0.006;
+    camera.pitch = Math.max(-1.45, Math.min(1.45, camera.pitch + dy*0.006));
+  } else {
+    const k = camera.dist*0.0016;
+    camera.target[0] -= Math.cos(camera.yaw)*dx*k;
+    camera.target[2] += Math.sin(camera.yaw)*dx*k;
+    camera.target[1] += dy*k;
+  }
+  draw();
+});
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  camera.dist = Math.max(sceneExtent()*0.05, Math.min(sceneExtent()*60, camera.dist*Math.exp(e.deltaY*0.0012)));
+  draw();
+}, { passive:false });
+addEventListener("keydown", e => {
+  if (e.ctrlKey && e.key === "s") { e.preventDefault(); saveProject(false); }
+  if (e.ctrlKey && e.key === "o") { e.preventDefault(); openProject(); }
+});
+
+// animation loop
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now-last)/1000, 0.1); last = now;
+  if (playing && frameTimes) {
+    curFrame += dt * frameTimes.length / 6;
+    if (curFrame >= frameTimes.length-1) curFrame = 0;
+    el("scrub").value = String((curFrame/(frameTimes.length-1))*1000);
+    el("timeVal").textContent = "t = " + frameTimes[Math.round(curFrame)].toFixed(2) + " yr";
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------------- boot --
+camera.dist = sceneExtent()*2.9;
+restoreAutosave();
+renderAll();
+requestAnimationFrame(loop);
+status("ready");
+</script>
+</body>
+</html>
