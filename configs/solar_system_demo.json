@@ -1,0 +1,113 @@
+{
+  "usim_version": 1,
+  "name": "solar_system_demo",
+  "description": "A star and four planets with varied eccentricities. Built for the viewer: enough orbital variety to make trails legible, few enough bodies that the whole run takes seconds.",
+  "units": {
+    "length": "AU",
+    "time": "yr",
+    "mass": "Msun"
+  },
+  "run": {
+    "tmax": 12.0,
+    "snapshot_every": 0.05,
+    "dt": 0.002,
+    "integrator": "ias15",
+    "softening": 0.0,
+    "out": "out/demo"
+  },
+  "bodies": [
+    {
+      "name": "star",
+      "class": "star",
+      "mass": 1.0,
+      "radius": 0.00465,
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "inner",
+      "class": "planet",
+      "mass": 3e-06,
+      "radius": 4.2e-05,
+      "position": [
+        0.7,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        7.512,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "eccentric",
+      "class": "planet",
+      "mass": 1e-05,
+      "radius": 8e-05,
+      "position": [
+        1.12,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        6.768,
+        0.0
+      ],
+      "uncertainty": {
+        "mass": 2e-06
+      },
+      "provenance": "fitted"
+    },
+    {
+      "name": "middle",
+      "class": "planet",
+      "mass": 3e-05,
+      "radius": 0.00012,
+      "position": [
+        3.2,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        3.512,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "outer",
+      "class": "planet",
+      "mass": 1e-05,
+      "radius": 9e-05,
+      "position": [
+        4.8,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        3.142,
+        0.0
+      ],
+      "uncertainty": {
+        "mass": 5e-06,
+        "semi_major_axis": 1.2
+      },
+      "provenance": "hypothesised",
+      "notes": "A distant, mildly eccentric body. Its orbit is the one you would fit to a residual."
+    }
+  ]
+}

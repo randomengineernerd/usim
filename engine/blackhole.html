@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>usim · black hole</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
+               font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+               color: #cfd8e3; }
+  #gl { display: block; width: 100%; height: 100%; }
+  .panel { position: absolute; background: rgba(9,14,22,.86); border: 1px solid #1d2a3a;
+           border-radius: 8px; padding: 10px 12px; }
+  #hud { top: 14px; left: 14px; max-width: 330px; }
+  #hud h1 { margin: 0 0 3px; font-size: 14px; font-weight: 600; color: #eaf2fb; }
+  #hud .sub { color: #7d8ea3; font-size: 11.5px; }
+  #hud table { margin-top: 8px; border-collapse: collapse; font-size: 11px; width: 100%; }
+  #hud td { padding: 1px 0; color: #9fb2c6; }
+  #hud td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: #dbe6f2; }
+  #stamp { color: #55677d; font-size: 10.5px; margin-top: 8px; }
+  #ctrl { bottom: 14px; left: 14px; right: 14px; display: flex; gap: 16px; align-items: center;
+          flex-wrap: wrap; font-size: 11.5px; color: #8fa2b8; }
+  #ctrl label { display: flex; gap: 6px; align-items: center; }
+  #ctrl input[type=range] { width: 110px; accent-color: #4a90d9; }
+  #ctrl input[type=checkbox] { accent-color: #4a90d9; }
+  #ctrl .v { color: #dbe6f2; font-variant-numeric: tabular-nums; min-width: 42px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud" class="panel">
+  <h1>Schwarzschild black hole</h1>
+  <div class="sub">Null geodesics integrated per pixel. The shadow is not drawn — it is where every ray falls in.</div>
+  <table>
+    <tr><td>critical impact parameter</td><td id="bcrit">5.196 M</td></tr>
+    <tr><td>photon sphere</td><td>3 M</td></tr>
+    <tr><td>ISCO (inner disc edge)</td><td>6 M</td></tr>
+    <tr><td>shadow angular radius</td><td id="arc">—</td></tr>
+    <tr><td>shadow pixel radius</td><td id="pix">—</td></tr>
+  </table>
+  <div id="stamp">engine 0.2.0 · geodesic pass · <span id="perf"></span></div>
+</div>
+
+<div id="ctrl" class="panel">
+  <label>distance <input id="dist" type="range" min="8" max="80" step="0.5" value="50"><span class="v" id="distv"></span></label>
+  <label>inclination <input id="incl" type="range" min="2" max="88" step="0.5" value="78"><span class="v" id="inclv"></span></label>
+  <label>field of view <input id="fov" type="range" min="18" max="70" step="1" value="40"><span class="v" id="fovv"></span></label>
+  <label><input id="dbg" type="checkbox"> show analytic shadow circle</label>
+</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Schwarzschild geodesic renderer.
+//
+// Every pixel integrates a null geodesic backwards from the camera in the
+// Schwarzschild metric, in Hamiltonian form with E and L conserved. The shadow,
+// the photon ring and the lensed background all emerge from the integration;
+// none of them is drawn as an effect.
+//
+// Units: G = c = M = 1, so lengths are in units of the hole's mass.
+// ---------------------------------------------------------------------------
+
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias: false, alpha: false });
+if (!gl) {
+  document.querySelector("#hud .sub").textContent = "WebGL2 is not available.";
+  throw new Error("no webgl2");
+}
+
+const VS = `#version 300 es
+in vec2 aPos;
+out vec2 vUv;
+void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const FS = `#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 frag;
+
+uniform vec2  uRes;
+uniform float uDist;
+uniform float uIncl;
+uniform float uFov;
+uniform float uAspect;
+uniform int   uDebug;
+
+const float BCRIT = 5.19615242;   // 3*sqrt(3)*M
+const float R_ISCO = 6.0;
+const float R_OUT = 16.0;
+const float R_ESC = 70.0;
+
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash31(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+
+vec3 sky(vec3 d) {
+  vec3 c = vec3(0.0);
+  for (int k = 0; k < 3; k++) {
+    vec3 p = d * (420.0 + 260.0 * float(k));
+    float h = hash31(floor(p));
+    if (h > 0.986) {
+      float b = (h - 0.986) / 0.014;
+      vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.72, 0.84, 1.0), hash11(h * 91.7));
+      c += tint * pow(b, 2.2) * (0.85 - 0.22 * float(k));
+    }
+  }
+  return c;
+}
+
+vec3 discColor(float r) {
+  float raw = pow(r / R_ISCO, -0.75) * pow(max(1.0 - sqrt(R_ISCO / r), 0.0), 0.25);
+  float t = clamp(raw / 0.541, 0.0, 1.35);   // peak of the profile is at 1.36 r_isco
+  vec3 cool = vec3(0.85, 0.28, 0.09);
+  vec3 mid  = vec3(1.00, 0.70, 0.32);
+  vec3 hot  = vec3(1.00, 0.96, 0.90);
+  vec3 c = mix(cool, mid, smoothstep(0.0, 0.55, t));
+  c = mix(c, hot, smoothstep(0.55, 1.15, t));
+  float edge = 1.0 - smoothstep(0.80, 1.0, (r - R_ISCO) / (R_OUT - R_ISCO));
+  return c * (0.22 + 1.75 * t * t) * edge;
+}
+
+void main() {
+  vec2 ndc = vUv * 2.0 - 1.0;
+  ndc.x *= uAspect;
+
+  // ---- camera ------------------------------------------------------------
+  float th0 = uIncl, r0 = uDist;
+  vec3 P = r0 * vec3(sin(th0), cos(th0), 0.0);
+  vec3 rhat = normalize(P);
+  vec3 fwd = -rhat;
+  vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+  vec3 up = cross(right, fwd);
+  vec3 dir = normalize(fwd + tan(uFov * 0.5) * (ndc.x * right + ndc.y * up));
+
+  // ---- orbital plane -----------------------------------------------------
+  // Every null geodesic in Schwarzschild lies in a plane through the centre,
+  // so each ray gets its own plane and the polar singularity never appears.
+  vec3 nrm = cross(rhat, dir);
+  float nl = length(nrm);
+  nrm = (nl < 1e-6) ? normalize(cross(rhat, vec3(0.0, 1.0, 0.0)) + vec3(1e-4)) : nrm / nl;
+  vec3 e1 = rhat;
+  vec3 e2 = normalize(cross(nrm, e1));
+
+  // ---- initial conditions for u = 1/r ------------------------------------
+  float f0 = 1.0 - 2.0 / r0;
+  float cosPsi = dot(dir, -rhat);          // +1 = heading straight in
+  float sinPsi = sqrt(max(1.0 - cosPsi * cosPsi, 0.0));
+  float b = r0 * sinPsi / sqrt(f0);        // impact parameter
+  float u = 1.0 / r0;
+  float du = (cosPsi >= 0.0) ? 1.0 : -1.0;
+  du *= sqrt(max(1.0 / (b * b) - u * u * f0, 0.0));
+
+  float phi = 0.0;
+  vec3 prevPos = P;
+  vec3 disk = vec3(0.0);
+  float diskA = 0.0;
+  int status = 0;
+
+  for (int i = 0; i < 320; i++) {
+    float dphi = clamp(0.02 + 0.45 * u, 0.004, 0.16);
+
+    // RK4 on  u'' = 3u^2 - u
+    float k1u = du,             k1w = 3.0 * u * u - u;
+    float u2 = u + 0.5 * dphi * k1u, w2 = du + 0.5 * dphi * k1w;
+    float k2u = w2,             k2w = 3.0 * u2 * u2 - u2;
+    float u3 = u + 0.5 * dphi * k2u, w3 = du + 0.5 * dphi * k2w;
+    float k3u = w3,             k3w = 3.0 * u3 * u3 - u3;
+    float u4 = u + dphi * k3u,  w4 = du + dphi * k3w;
+    float k4u = w4,             k4w = 3.0 * u4 * u4 - u4;
+
+    u  += dphi / 6.0 * (k1u + 2.0 * k2u + 2.0 * k3u + k4u);
+    du += dphi / 6.0 * (k1w + 2.0 * k2w + 2.0 * k3w + k4w);
+    phi += dphi;
+
+    if (u <= 0.0) { status = 2; break; }          // escaped to infinity
+    float r = 1.0 / u;
+    vec3 pos = r * (cos(phi) * e1 + sin(phi) * e2);
+
+    // disc crossing
+    if (prevPos.y * pos.y < 0.0) {
+      float t = prevPos.y / (prevPos.y - pos.y);
+      vec3 hit = mix(prevPos, pos, t);
+      float rh = length(hit);
+      if (rh > R_ISCO && rh < R_OUT) {
+        float g = sqrt(max(1.0 - 2.0 / rh, 0.0));
+        disk = mix(disk, discColor(rh) * g * g * g * g, 0.55);
+        diskA = min(1.0, diskA + 0.55);
+      }
+    }
+    prevPos = pos;
+
+    if (r < 2.02) { status = 1; break; }
+    if (r > R_ESC && du < 0.0) { status = 2; break; }
+  }
+
+  if (uDebug == 1) {                        // measurement pass
+    frag = vec4(status == 1 ? 1.0 : 0.0, status == 2 ? 1.0 : 0.0, 0.0, 1.0);
+    return;
+  }
+
+  vec3 col;
+  if (status == 1) {
+    col = vec3(0.0);
+  } else {
+    vec3 d = normalize(prevPos);
+    vec3 bg = (status == 2) ? sky(d) : vec3(0.0);
+    col = mix(bg, disk, diskA);
+  }
+
+  if (uDebug == 2) {
+    float bAng = asin(clamp(BCRIT * sqrt(1.0 - 2.0 / uDist) / uDist, 0.0, 1.0));
+    float px = length(ndc) * tan(uFov * 0.5);
+    float d = abs(atan(px) - bAng);
+    col = mix(col, vec3(0.20, 0.95, 0.40), smoothstep(0.0045, 0.0, d) * 0.9);
+  }
+
+  frag = vec4(pow(max(col, 0.0), vec3(0.4545)), 1.0);
+}`;
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    throw new Error(gl.getShaderInfoLog(s) + "\n" + src.split("\n").slice(0, 40).join("\n"));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+
+const vao = gl.createVertexArray();
+gl.bindVertexArray(vao);
+const buf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const loc = gl.getAttribLocation(prog, "aPos");
+gl.enableVertexAttribArray(loc);
+gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+const U = {};
+["uRes", "uDist", "uIncl", "uFov", "uAspect", "uDebug"].forEach((n) => {
+  U[n] = gl.getUniformLocation(prog, n);
+});
+
+const state = { dist: 50, incl: 78, fov: 40, debug: false };
+const FORCE_STATUS = new URLSearchParams(location.search).get("status") === "1";
+
+function el(id) { return document.getElementById(id); }
+function syncLabels() {
+  el("distv").textContent = state.dist.toFixed(1);
+  el("inclv").textContent = state.incl.toFixed(0) + "°";
+  el("fovv").textContent = state.fov.toFixed(0) + "°";
+}
+el("dist").addEventListener("input", (e) => { state.dist = +e.target.value; syncLabels(); draw(); });
+el("incl").addEventListener("input", (e) => { state.incl = +e.target.value; syncLabels(); draw(); });
+el("fov").addEventListener("input", (e) => { state.fov = +e.target.value; syncLabels(); draw(); });
+el("dbg").addEventListener("change", (e) => { state.debug = e.target.checked; draw(); });
+
+// drag to look around
+let drag = null, lastXY = [0, 0];
+canvas.addEventListener("pointerdown", (e) => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener("pointerup", () => { drag = null; });
+canvas.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag[0], dy = e.clientY - drag[1];
+  drag = [e.clientX, e.clientY];
+  state.incl = Math.max(2, Math.min(88, state.incl + dy * 0.15));
+  state.dist = Math.max(8, Math.min(80, state.dist * Math.exp(-dx * 0.004)));
+  el("incl").value = state.incl; el("dist").value = state.dist;
+  syncLabels(); draw();
+});
+
+function analytic() {
+  const r0 = state.dist;
+  const b = 5.19615242;
+  const s = Math.min(1, b * Math.sqrt(1 - 2 / r0) / r0);
+  const ang = Math.asin(s);
+  const halfH = Math.tan((state.fov * Math.PI) / 360);
+  const px = (Math.tan(ang) / halfH) * (canvas.height / 2);
+  el("arc").textContent = ((ang * 180) / Math.PI).toFixed(2) + "°";
+  el("pix").textContent = px.toFixed(0) + " px";
+}
+
+function draw() {
+  const scale = 0.85;                       // render low, let the browser upscale
+  const w = Math.max(2, Math.floor(canvas.clientWidth * scale));
+  const h = Math.max(2, Math.floor(canvas.clientHeight * scale));
+  canvas.width = w; canvas.height = h;
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(prog);
+  gl.uniform2f(U.uRes, w, h);
+  gl.uniform1f(U.uDist, state.dist);
+  gl.uniform1f(U.uIncl, (state.incl * Math.PI) / 180);
+  gl.uniform1f(U.uFov, (state.fov * Math.PI) / 180);
+  gl.uniform1f(U.uAspect, w / h);
+  const mode = FORCE_STATUS ? 1 : (state.debug ? 2 : 0);
+  gl.uniform1i(U.uDebug, mode);
+  const t0 = performance.now();
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const dt = performance.now() - t0;
+  el("perf").textContent = w + "×" + h + " · " + dt.toFixed(0) + " ms";
+  analytic();
+
+  // Self-check: read the captured region back and compare its radius with the
+  // analytic shadow. Only meaningful in debug mode, where captured rays are red.
+  if (mode === 1) {
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let maxR = 0;
+    const cx = w / 2, cy = h / 2;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        if (px[i] > 200 && px[i + 1] < 40 && px[i + 2] < 40) {
+          const r = Math.hypot(x - cx, y - cy);
+          if (r > maxR) maxR = r;
+        }
+      }
+    }
+    const b = 5.19615242, r0 = state.dist;
+    const ang = Math.asin(Math.min(1, b * Math.sqrt(1 - 2 / r0) / r0));
+    const expect = (Math.tan(ang) / Math.tan((state.fov * Math.PI) / 360)) * (h / 2);
+    window.__shadow = { measured: maxR, expected: expect, ratio: maxR / expect, dist: r0 };
+  }
+}
+
+syncLabels();
+draw();
+</script>
+</body>
+</html>

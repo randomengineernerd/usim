@@ -1,0 +1,54 @@
+{
+  "usim_version": 1,
+  "name": "two_body",
+  "description": "A Sun-like star and a small planet on a circular orbit at 1 AU. Total mass is exactly 1, so the period is exactly 1 yr.",
+  "units": {
+    "length": "AU",
+    "time": "yr",
+    "mass": "Msun"
+  },
+  "run": {
+    "tmax": 5.0,
+    "snapshot_every": 0.25,
+    "dt": 0.01,
+    "integrator": "ias15",
+    "softening": 0.0,
+    "out": "out/two_body"
+  },
+  "bodies": [
+    {
+      "name": "primary",
+      "class": "star",
+      "mass": 0.999999,
+      "radius": 0.00465,
+      "position": [
+        -1e-06,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        -6.283185307179586e-06,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "secondary",
+      "class": "planet",
+      "mass": 1e-06,
+      "radius": 4.2e-05,
+      "position": [
+        0.999999,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        6.283185307179586,
+        0.0
+      ],
+      "provenance": "observed"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "usim_version": 1,
+  "name": "template",
+  "description": "Starter scene: a star, a near-circular planet, an eccentric planet, and a distant dark perturber. Edit the numbers, or rebuild it from orbital elements with body_from_elements().",
+  "units": {
+    "length": "AU",
+    "time": "yr",
+    "mass": "Msun"
+  },
+  "run": {
+    "tmax": 40.0,
+    "snapshot_every": 0.5,
+    "dt": 0.002,
+    "integrator": "ias15",
+    "softening": 0.0,
+    "out": "out/template"
+  },
+  "bodies": [
+    {
+      "name": "star",
+      "class": "star",
+      "mass": 1.0,
+      "radius": 0.00465,
+      "position": [
+        -0.0004340864731842247,
+        -0.0,
+        -0.0
+      ],
+      "velocity": [
+        -0.0,
+        -0.00012220208465557532,
+        -9.661619147733325e-06
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "inner",
+      "class": "planet",
+      "mass": 3e-06,
+      "radius": 4.2e-05,
+      "position": [
+        0.664998005005985,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        -0.0,
+        7.895198324510777,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "eccentric",
+      "class": "planet",
+      "mass": 1e-05,
+      "radius": 8e-05,
+      "position": [
+        1.209987900120999,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        -0.0,
+        6.878108348860694,
+        0.0
+      ],
+      "uncertainty": {
+        "mass": 2e-06
+      },
+      "provenance": "fitted"
+    },
+    {
+      "name": "perturber",
+      "class": "dark_mass",
+      "mass": 2e-05,
+      "radius": 0.0,
+      "position": [
+        20.999580008399835,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        -0.0,
+        1.4867703096718026,
+        0.4830809573866662
+      ],
+      "uncertainty": {
+        "mass": 1e-05,
+        "semi_major_axis": 6.0
+      },
+      "provenance": "hypothesised",
+      "notes": "No light. Constrain it by its effect on the inner planets."
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "usim_version": 1,
+  "name": "black_hole_binary",
+  "description": "A stellar-mass black hole and a companion star. Newtonian dynamics only at this phase: the 1PN and 2.5PN terms that make this problem interesting arrive in Phase 4. Use it to check that a zero-radius body behaves like a point mass.",
+  "units": {
+    "length": "AU",
+    "time": "yr",
+    "mass": "Msun"
+  },
+  "run": {
+    "tmax": 2.0,
+    "snapshot_every": 0.1,
+    "dt": 0.001,
+    "integrator": "ias15",
+    "softening": 0.0,
+    "out": "out/bh_binary"
+  },
+  "bodies": [
+    {
+      "name": "bh",
+      "class": "black_hole",
+      "mass": 10.0,
+      "radius": 0.0,
+      "position": [
+        -0.9,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        -0.3145,
+        0.0
+      ],
+      "spin": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "uncertainty": {
+        "mass": 0.5
+      },
+      "provenance": "fitted"
+    },
+    {
+      "name": "companion",
+      "class": "star",
+      "mass": 1.0,
+      "radius": 0.00465,
+      "position": [
+        9.0,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        3.145,
+        0.0
+      ],
+      "provenance": "observed"
+    }
+  ]
+}

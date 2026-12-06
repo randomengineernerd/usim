@@ -1,0 +1,10 @@
+# Python side of usim. Install into a virtual environment:
+#   python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+#
+# Debian and Ubuntu from 24.04 refuse a system-wide pip install (PEP 668), so
+# the venv is not optional there.
+numpy>=1.24      # the float64 oracle and the analysis scripts
+h5py>=3.8        # HDF5 snapshots
+
+# Optional: the independent-code cross-check (python/tests/test_rebound.py).
+# rebound>=5.0

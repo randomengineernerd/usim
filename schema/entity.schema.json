@@ -1,0 +1,166 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://usim.local/schema/entity.schema.json",
+  "title": "usim scene file",
+  "description": "Initial conditions for one simulation run. A body is a record with known physics and, for undiscovered objects, unknown values: 'hypothesised' provenance marks a parameter you are fitting rather than reading off an ephemeris.",
+  "type": "object",
+  "required": [
+    "usim_version",
+    "name",
+    "run",
+    "bodies"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "usim_version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "length": {
+          "const": "AU"
+        },
+        "time": {
+          "const": "yr"
+        },
+        "mass": {
+          "const": "Msun"
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": [
+        "tmax"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "tmax": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "snapshot_every": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "dt": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "integrator": {
+          "enum": [
+            "ias15",
+            "dopri5",
+            "leapfrog"
+          ]
+        },
+        "softening": {
+          "type": "number",
+          "minimum": 0
+        },
+        "out": {
+          "type": "string"
+        }
+      }
+    },
+    "bodies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/body"
+      }
+    }
+  },
+  "$defs": {
+    "body": {
+      "type": "object",
+      "required": [
+        "name",
+        "class",
+        "mass",
+        "position",
+        "velocity"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "class": {
+          "enum": [
+            "star",
+            "planet",
+            "moon",
+            "black_hole",
+            "dark_mass",
+            "test_particle",
+            "custom"
+          ]
+        },
+        "mass": {
+          "type": "number",
+          "minimum": 0
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0
+        },
+        "position": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "velocity": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "spin": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Angular momentum vector. Unused until the post-Newtonian terms of Phase 4."
+        },
+        "uncertainty": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0
+          },
+          "description": "One sigma per parameter, keyed by parameter name."
+        },
+        "provenance": {
+          "enum": [
+            "observed",
+            "fitted",
+            "hypothesised"
+          ],
+          "default": "observed",
+          "description": "observed = measured; fitted = constrained by data through a model; hypothesised = a free parameter you are exploring."
+        },
+        "notes": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

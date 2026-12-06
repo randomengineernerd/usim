@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>usim viewer</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #05070c; overflow: hidden;
+               font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+               color: #cfd8e3; }
+  #gl { display: block; width: 100%; height: 100%; }
+  .panel { position: absolute; background: rgba(9,14,22,.88); border: 1px solid #1d2a3a;
+           border-radius: 8px; padding: 10px 12px; }
+  #title { top: 14px; left: 14px; max-width: 330px; }
+  #title h1 { margin: 0 0 2px; font-size: 14px; font-weight: 600; color: #eaf2fb; letter-spacing: .01em; }
+  #title .sub { color: #7d8ea3; font-size: 11.5px; }
+  #stamp { color: #55677d; font-size: 10.5px; margin-top: 6px; }
+  #bodies { top: 14px; right: 14px; width: 258px; }
+  #bodies .row { display: flex; align-items: center; gap: 7px; padding: 3px 0; }
+  #bodies .dot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; }
+  #bodies .nm { flex: 1; color: #dbe6f2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #bodies .cls { color: #6b7d92; font-size: 10.5px; }
+  #bodies .tag { font-size: 8px; padding: 1px 5px; border-radius: 4px; letter-spacing: .03em;
+                 text-transform: uppercase; flex: 0 0 auto; }
+  .observed { background: #12301f; color: #5fd39a; }
+  .fitted { background: #12263a; color: #63b3f0; }
+  .hypothesised { background: #2c1a3a; color: #c08bf0; }
+  #hint { bottom: 62px; left: 14px; color: #5f7186; font-size: 11px; }
+  #timebar { bottom: 14px; left: 14px; right: 14px; display: flex; align-items: center; gap: 12px; }
+  #timebar input[type=range] { flex: 1; accent-color: #4a90d9; }
+  #timebar .val { font-variant-numeric: tabular-nums; color: #9fb2c6; min-width: 92px; text-align: right; }
+  #timebar button { background: #16202e; color: #cfd8e3; border: 1px solid #26364a;
+                    border-radius: 6px; padding: 5px 11px; cursor: pointer; font: inherit; }
+  #timebar button:hover { background: #1d2b3d; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="title" class="panel">
+  <h1 id="sceneName">usim viewer</h1>
+  <div class="sub" id="sceneDesc"></div>
+  <div id="stamp">engine 0.1.0 · phase 3 slice · <span id="frameInfo"></span></div>
+</div>
+
+<div id="bodies" class="panel"><div id="bodyList"></div></div>
+
+<div id="hint" class="panel">drag to orbit · wheel to zoom · right-drag to pan · space to play/pause</div>
+
+<div id="timebar" class="panel">
+  <button id="play">pause</button>
+  <input id="scrub" type="range" min="0" max="1000" value="0">
+  <div class="val" id="timeVal">t = 0.00 yr</div>
+</div>
+
+<script src="data/scene.js"></script>
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// usim engine, slice 1: camera, instanced body rendering, orbit trails.
+//
+// One file on purpose. The pieces are separated by the section comments so
+// they can move into modules when the scene graph and editor arrive: SCENE
+// (data), CAMERA (view state), RENDERER (GL objects), CLOCK (playback).
+// ---------------------------------------------------------------------------
+
+const SCENE = window.USIM_SCENE;
+if (!SCENE) {
+  document.getElementById("sceneDesc").textContent =
+    "No data. Run: python3 python/usim/export_viewer.py --scene configs/solar_system_demo.json";
+  throw new Error("missing data/scene.js");
+}
+
+const N = SCENE.bodies.length;
+const FRAMES = SCENE.frames;
+
+// Class colours. Kept here so the legend and the shader cannot disagree.
+const CLASS_COLOR = {
+  star:        [1.00, 0.86, 0.55],
+  planet:      [0.45, 0.72, 1.00],
+  moon:        [0.72, 0.78, 0.86],
+  black_hole:  [0.55, 0.30, 0.75],
+  dark_mass:   [0.68, 0.42, 0.92],
+  test_particle: [0.60, 0.66, 0.72],
+  custom:      [0.55, 0.62, 0.70],
+};
+const colorOf = (b) => CLASS_COLOR[b.class] || CLASS_COLOR.custom;
+
+// --------------------------------------------------------------- data ----
+// The exporter writes frame-major; the renderer wants body-major so one
+// buffer can draw each trail with a strided LINE_STRIP.
+const posBodyMajor = new Float32Array(FRAMES * N * 3);
+for (let f = 0; f < FRAMES; f++)
+  for (let i = 0; i < N; i++)
+    for (let c = 0; c < 3; c++)
+      posBodyMajor[(i * FRAMES + f) * 3 + c] = SCENE.positions[(f * N + i) * 3 + c];
+
+const EXTENT = SCENE.extent || 1;
+
+// ------------------------------------------------------------------- gl ---
+const canvas = document.getElementById("gl");
+const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
+if (!gl) {
+  document.getElementById("sceneDesc").textContent = "WebGL2 is not available in this browser.";
+  throw new Error("no webgl2");
+}
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
+    throw new Error(gl.getShaderInfoLog(s) + "\n" + src);
+  return s;
+}
+function program(vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+    throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// Body sprites: round points with a soft edge. A sphere mesh per body would be
+// 3 orders of magnitude more vertices for the same pixels at this size.
+const progPoints = program(`#version 300 es
+in vec3 aPos;
+in vec3 aColor;
+in float aSize;
+uniform mat4 uViewProj;
+uniform float uScale;
+out vec3 vColor;
+void main() {
+  vec4 clip = uViewProj * vec4(aPos, 1.0);
+  gl_Position = clip;
+  gl_PointSize = clamp(aSize * uScale / max(clip.w, 1e-4), 1.5, 44.0);
+  vColor = aColor;
+}`, `#version 300 es
+precision highp float;
+in vec3 vColor;
+out vec4 frag;
+void main() {
+  vec2 d = gl_PointCoord - vec2(0.5);
+  float r = length(d) * 2.0;
+  if (r > 1.0) discard;
+  float core = smoothstep(1.0, 0.55, r);
+  float glow = pow(max(0.0, 1.0 - r), 3.0) * 0.55;
+  frag = vec4(vColor * (0.75 + 0.55 * core) + vColor * glow, core * 0.95 + glow);
+}`);
+
+// Trails: age runs 0..1 along the path so the tail fades into the past.
+const progLines = program(`#version 300 es
+in vec3 aPos;
+in vec4 aColorAge;
+uniform mat4 uViewProj;
+out vec4 vCol;
+void main() {
+  gl_Position = uViewProj * vec4(aPos, 1.0);
+  vCol = aColorAge;
+}`, `#version 300 es
+precision highp float;
+in vec4 vCol;
+out vec4 frag;
+void main() { frag = vec4(vCol.rgb, vCol.a); }`);
+
+const progGrid = program(`#version 300 es
+in vec3 aPos;
+in float aAlpha;
+uniform mat4 uViewProj;
+out float vA;
+void main() { gl_Position = uViewProj * vec4(aPos, 1.0); vA = aAlpha; }`,
+`#version 300 es
+precision highp float;
+in float vA;
+out vec4 frag;
+void main() { frag = vec4(0.32, 0.42, 0.55, vA); }`);
+
+// Star field: one pixel per star, no size attribute needed.
+const progStars = program(`#version 300 es
+in vec3 aPos;
+uniform mat4 uViewProj;
+void main() { gl_Position = uViewProj * vec4(aPos, 1.0); gl_PointSize = 1.7; }`,
+`#version 300 es
+precision highp float;
+out vec4 frag;
+void main() { frag = vec4(0.72, 0.80, 0.95, 0.50); }`);
+
+// ---------------------------------------------------------------- buffers -
+function buffer(data) {
+  const b = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, b);
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  return b;
+}
+
+// Body positions for the current frame, rebuilt each tick (N is small).
+const bodyPos = new Float32Array(N * 3);
+const bodyColor = new Float32Array(N * 3);
+const bodySize = new Float32Array(N);
+SCENE.bodies.forEach((b, i) => {
+  const c = colorOf(b);
+  bodyColor.set(c, i * 3);
+  // Sprite size in "pixels at the reference distance". Log scaling: the star
+  // and a planet differ by five orders of magnitude in radius, and a linear
+  // scale would make every planet invisible.
+  const isStar = b.class === "star";
+  bodySize[i] = isStar ? 19 : 6.0 + 1.8 * Math.log10(1 + Math.abs(b.mass) * 1e5);
+});
+const bufBodyPos = gl.createBuffer();
+const bufBodyColor = buffer(bodyColor);
+const bufBodySize = buffer(bodySize);
+
+// Trail geometry: per body, FRAMES vertices of (xyz, rgba). Colour is baked in
+// and alpha ramps with age, so the tail fades into the past with one attribute.
+const TRAIL_STRIDE = 7;
+const trail = new Float32Array(N * FRAMES * TRAIL_STRIDE);
+for (let i = 0; i < N; i++) {
+  const c = colorOf(SCENE.bodies[i]);
+  for (let f = 0; f < FRAMES; f++) {
+    const src = (i * FRAMES + f) * 3;
+    const o = (i * FRAMES + f) * TRAIL_STRIDE;
+    trail[o] = posBodyMajor[src];
+    trail[o + 1] = posBodyMajor[src + 1];
+    trail[o + 2] = posBodyMajor[src + 2];
+    const age = FRAMES > 1 ? f / (FRAMES - 1) : 1;
+    trail[o + 3] = c[0];
+    trail[o + 4] = c[1];
+    trail[o + 5] = c[2];
+    trail[o + 6] = 0.05 + 0.62 * age * age;
+  }
+}
+const bufTrail = buffer(trail);
+
+// Reference grid on the y = 0 plane.
+const gridVerts = [];
+const GRID_N = 12, GRID_R = EXTENT * 1.15;
+for (let i = -GRID_N; i <= GRID_N; i++) {
+  const t = (i / GRID_N) * GRID_R;
+  const a = 0.05 + 0.05 * (1 - Math.abs(i) / GRID_N);
+  gridVerts.push(-GRID_R, 0, t, a, GRID_R, 0, t, a);
+  gridVerts.push(t, 0, -GRID_R, a, t, 0, GRID_R, a);
+}
+const bufGrid = buffer(new Float32Array(gridVerts));
+
+// Star field: fixed points on a large sphere, drawn without depth.
+const starVerts = [];
+let seed = 20261206;
+const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+for (let i = 0; i < 900; i++) {
+  const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+  const R = EXTENT * 60;
+  starVerts.push(R * s * Math.cos(th), R * u, R * s * Math.sin(th));
+}
+const bufStars = buffer(new Float32Array(starVerts));
+
+// ------------------------------------------------------------------ math --
+function perspective(out, fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  out.fill(0);
+  out[0] = f / aspect; out[5] = f; out[10] = (far + near) * nf;
+  out[11] = -1; out[14] = 2 * far * near * nf;
+  return out;
+}
+function lookAt(out, eye, center, up) {
+  let zx = eye[0] - center[0], zy = eye[1] - center[1], zz = eye[2] - center[2];
+  let l = Math.hypot(zx, zy, zz) || 1; zx /= l; zy /= l; zz /= l;
+  let xx = up[1] * zz - up[2] * zy, xy = up[2] * zx - up[0] * zz, xz = up[0] * zy - up[1] * zx;
+  l = Math.hypot(xx, xy, xz) || 1; xx /= l; xy /= l; xz /= l;
+  const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+  out[0] = xx; out[1] = yx; out[2] = zx; out[3] = 0;
+  out[4] = xy; out[5] = yy; out[6] = zy; out[7] = 0;
+  out[8] = xz; out[9] = yz; out[10] = zz; out[11] = 0;
+  out[12] = -(xx * eye[0] + xy * eye[1] + xz * eye[2]);
+  out[13] = -(yx * eye[0] + yy * eye[1] + yz * eye[2]);
+  out[14] = -(zx * eye[0] + zy * eye[1] + zz * eye[2]);
+  out[15] = 1;
+  return out;
+}
+function mul(out, a, b) {
+  for (let c = 0; c < 4; c++)
+    for (let r = 0; r < 4; r++)
+      out[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] +
+                       a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+  return out;
+}
+
+// ---------------------------------------------------------------- camera --
+const camera = { yaw: 0.62, pitch: 0.46, dist: EXTENT * 2.9, target: [0, 0, 0] };
+const view = new Float32Array(16), proj = new Float32Array(16), viewProj = new Float32Array(16);
+const eye = [0, 0, 0];
+
+function updateCamera(aspect) {
+  const cp = Math.cos(camera.pitch), sp = Math.sin(camera.pitch);
+  eye[0] = camera.target[0] + camera.dist * cp * Math.sin(camera.yaw);
+  eye[1] = camera.target[1] + camera.dist * sp;
+  eye[2] = camera.target[2] + camera.dist * cp * Math.cos(camera.yaw);
+  perspective(proj, 0.85, aspect, Math.max(1e-4, camera.dist * 1e-3), camera.dist * 40 + EXTENT * 200);
+  lookAt(view, eye, camera.target, [0, 1, 0]);
+  mul(viewProj, proj, view);
+}
+
+// ----------------------------------------------------------------- clock --
+const clock = { frame: 0, playing: true, speed: 26 };  // frames per second
+let last = performance.now();
+
+function setFrame(f) {
+  clock.frame = Math.max(0, Math.min(FRAMES - 1, f));
+  const i = Math.round(clock.frame);
+  for (let b = 0; b < N; b++)
+    for (let c = 0; c < 3; c++)
+      bodyPos[b * 3 + c] = posBodyMajor[(b * FRAMES + i) * 3 + c];
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufBodyPos);
+  gl.bufferData(gl.ARRAY_BUFFER, bodyPos, gl.DYNAMIC_DRAW);
+
+  document.getElementById("scrub").value = String((i / (FRAMES - 1)) * 1000);
+  document.getElementById("timeVal").textContent =
+    "t = " + SCENE.times[i].toFixed(2) + " yr";
+  document.getElementById("frameInfo").textContent =
+    "frame " + i + "/" + (FRAMES - 1);
+}
+
+// ------------------------------------------------------------------ draw --
+function attr(prog, name, buf, size, stride = 0, offset = 0) {
+  const loc = gl.getAttribLocation(prog, name);
+  if (loc < 0) return;
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.enableVertexAttribArray(loc);
+  gl.vertexAttribPointer(loc, size, gl.FLOAT, false, stride, offset);
+}
+
+function draw() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h);
+
+  gl.clearColor(0.016, 0.024, 0.039, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  updateCamera(w / h);
+
+  // star field (no depth, no size attribute)
+  gl.useProgram(progStars);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progStars, "uViewProj"), false, viewProj);
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  attr(progStars, "aPos", bufStars, 3);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.POINTS, 0, starVerts.length / 3);
+
+  // grid
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthMask(true);
+  gl.useProgram(progGrid);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progGrid, "uViewProj"), false, viewProj);
+  attr(progGrid, "aPos", bufGrid, 3, 16, 0);
+  attr(progGrid, "aAlpha", bufGrid, 1, 16, 12);
+  gl.drawArrays(gl.LINES, 0, gridVerts.length / 4);
+
+  // trails: additive, so overlapping paths brighten instead of occluding
+  gl.useProgram(progLines);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progLines, "uViewProj"), false, viewProj);
+  attr(progLines, "aPos", bufTrail, 3, TRAIL_STRIDE * 4, 0);
+  attr(progLines, "aColorAge", bufTrail, 4, TRAIL_STRIDE * 4, 12);
+  const cur = Math.round(clock.frame);
+  gl.depthMask(false);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  for (let i = 0; i < N; i++) gl.drawArrays(gl.LINE_STRIP, i * FRAMES, cur + 1);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(true);
+
+  // bodies
+  gl.useProgram(progPoints);
+  gl.uniformMatrix4fv(gl.getUniformLocation(progPoints, "uViewProj"), false, viewProj);
+  gl.uniform1f(gl.getUniformLocation(progPoints, "uScale"), h / 40);
+  attr(progPoints, "aPos", bufBodyPos, 3, 0, 0);
+  attr(progPoints, "aColor", bufBodyColor, 3, 0, 0);
+  attr(progPoints, "aSize", bufBodySize, 1, 0, 0);
+  gl.drawArrays(gl.POINTS, 0, N);
+
+  gl.disable(gl.BLEND);
+}
+
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  if (clock.playing) {
+    let f = clock.frame + dt * clock.speed;
+    if (f >= FRAMES - 1) f = 0;               // loop the run
+    setFrame(f);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+// ------------------------------------------------------------------- UI ---
+document.getElementById("sceneName").textContent = SCENE.name;
+document.getElementById("sceneDesc").textContent = SCENE.description || "";
+
+const list = document.getElementById("bodyList");
+SCENE.bodies.forEach((b) => {
+  const c = colorOf(b);
+  const row = document.createElement("div");
+  row.className = "row";
+  row.innerHTML =
+    '<span class="dot" style="background:rgb(' +
+      c.map((v) => Math.round(v * 255)).join(",") + ')"></span>' +
+    '<span class="nm">' + b.name + "</span>" +
+    '<span class="cls">' + b.class + "</span>" +
+    '<span class="tag ' + b.provenance + '">' + b.provenance + "</span>";
+  list.appendChild(row);
+});
+
+let dragging = null, lastXY = [0, 0];
+canvas.addEventListener("pointerdown", (e) => {
+  dragging = e.button === 2 || e.shiftKey ? "pan" : "orbit";
+  lastXY = [e.clientX, e.clientY];
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener("pointerup", () => { dragging = null; });
+canvas.addEventListener("pointermove", (e) => {
+  if (!dragging) return;
+  const dx = e.clientX - lastXY[0], dy = e.clientY - lastXY[1];
+  lastXY = [e.clientX, e.clientY];
+  if (dragging === "orbit") {
+    camera.yaw -= dx * 0.006;
+    camera.pitch = Math.max(-1.45, Math.min(1.45, camera.pitch + dy * 0.006));
+  } else {
+    const k = camera.dist * 0.0016;
+    camera.target[0] -= (Math.cos(camera.yaw) * dx + Math.sin(camera.yaw) * 0) * k;
+    camera.target[2] += Math.sin(camera.yaw) * dx * k;
+    camera.target[1] += dy * k;
+  }
+});
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  camera.dist = Math.max(EXTENT * 0.05, Math.min(EXTENT * 60, camera.dist * Math.exp(e.deltaY * 0.0012)));
+}, { passive: false });
+
+document.getElementById("scrub").addEventListener("input", (e) => {
+  clock.playing = false;
+  document.getElementById("play").textContent = "play";
+  setFrame((e.target.value / 1000) * (FRAMES - 1));
+});
+document.getElementById("play").addEventListener("click", (e) => {
+  clock.playing = !clock.playing;
+  e.target.textContent = clock.playing ? "pause" : "play";
+});
+window.addEventListener("keydown", (e) => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    clock.playing = !clock.playing;
+    document.getElementById("play").textContent = clock.playing ? "pause" : "play";
+  }
+});
+
+// #still freezes on the last frame, for screenshots and for a stable first look.
+if (location.hash === "#still") {
+  setFrame(FRAMES - 1);
+  clock.playing = false;
+  document.getElementById("play").textContent = "play";
+} else {
+  setFrame(0);
+  clock.playing = true;
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

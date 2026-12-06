@@ -1,0 +1,80 @@
+{
+  "usim_version": 1,
+  "name": "planet_nine_style",
+  "description": "A star, an eccentric planet (a = 1 AU, e = 0.5), and a distant perturber whose mass and orbit are free parameters. The perturber has hypothesised provenance, so every number attached to it is something you would fit rather than measure.",
+  "units": {
+    "length": "AU",
+    "time": "yr",
+    "mass": "Msun"
+  },
+  "run": {
+    "tmax": 100.0,
+    "snapshot_every": 2.0,
+    "dt": 0.005,
+    "integrator": "ias15",
+    "softening": 0.0,
+    "out": "out/perturber"
+  },
+  "bodies": [
+    {
+      "name": "star",
+      "class": "star",
+      "mass": 1.0,
+      "radius": 0.00465,
+      "position": [
+        -0.0008014815659239838,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        -5.164720311432838e-05,
+        0.0
+      ],
+      "provenance": "observed"
+    },
+    {
+      "name": "planet",
+      "class": "planet",
+      "mass": 3e-06,
+      "radius": 4.2e-05,
+      "position": [
+        0.49919851843407603,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        10.882745352796885,
+        0.0
+      ],
+      "uncertainty": {
+        "mass": 1e-07
+      },
+      "provenance": "observed"
+    },
+    {
+      "name": "perturber",
+      "class": "dark_mass",
+      "mass": 2e-05,
+      "radius": 0.0,
+      "position": [
+        39.99919851843408,
+        0.0,
+        0.0
+      ],
+      "velocity": [
+        0.0,
+        0.9499483527968856,
+        0.0
+      ],
+      "uncertainty": {
+        "mass": 1e-05,
+        "semi_major_axis": 15.0,
+        "eccentricity": 0.25
+      },
+      "provenance": "hypothesised",
+      "notes": "No light. Constrain by its effect on the inner planet's orbital elements, not by imaging."
+    }
+  ]
+}
